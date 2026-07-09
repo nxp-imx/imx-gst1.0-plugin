@@ -131,6 +131,8 @@ typedef struct {
   REboolean use_default_filename;
   REuint32 fragment_duration;
   REuint32 record_screen;
+  REchar camera_name[RE_MAX_CAMERA_NAME_BUF_LEN];
+  const REchar *pipeline_match_list;
 }REOptions;
 
 static pthread_t media_time_thread = 0;
@@ -289,10 +291,21 @@ static int set_recoder_setting (RecorderEngine *recorder, REOptions * pOpt)
     LOG_ERROR ("set video source fail.\n");
     return -1;
   }
-  if (RE_RESULT_SUCCESS != recorder->set_camera_id (
-        (RecorderEngineHandle)recorder, pOpt->camera_id)) {
-    LOG_ERROR ("set video source fail.\n");
-    return -1;
+
+  /* Currently, only libcamerasrc select camera by camera name
+   * and other plugins select camera by camera index */
+  if (pOpt->video_source == RE_VIDEO_SOURCE_LIBCAMERASRC) {
+    if (RE_RESULT_SUCCESS != recorder->set_camera_name (
+          (RecorderEngineHandle)recorder, pOpt->camera_name)) {
+      LOG_ERROR ("set video source fail.\n");
+      return -1;
+    }
+  } else {
+    if (RE_RESULT_SUCCESS != recorder->set_camera_id (
+          (RecorderEngineHandle)recorder, pOpt->camera_id)) {
+      LOG_ERROR ("set video source fail.\n");
+      return -1;
+    }
   }
   {
     RERawVideoSettings video_property;
@@ -632,8 +645,8 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       {"audio input: 0->default(mic), 1->mic, 2->audiotestsrc, 3->pipewiresrc"},
       {"audio sample rate: 0->default(48000), 48000->48K ..."},
       {"audio channel: 0->default(2), 1->single channel, 2->dual channels ..."},
-      {"video input: 0->default(autoplug), 1->v4l2src, 2->imxv4l2src, 3->videotestsrc, 5->pipewiresrc"},
-      {"source id: camera record: 0->/dev/video0, 1->/dev/video1, ... $N->/dev/video$N, screen record: `weston.pipewire` id by `wpctl status` command. Please enable screen record first by `--record_screen` option"},
+      {"video input: 0->default(autoplug), 1->v4l2src, 2->imxv4l2src, 3->videotestsrc, 5->pipewiresrc, 6->libcamerasrc"},
+      {"source id: camera record: 0->/dev/video0, 1->/dev/video1, ... $N->/dev/video$N, libcamerasrc: `camera-name` by `cam -l` command, screen record: `weston.pipewire` id by `wpctl status` command. Please enable screen record first by `--record_screen` option"},
       {"camera output video format: 0->default(I420), 1->I420, 2->NV12, 3->YUYV, 4->UYVY, 5->BGRA, 6->BGRx, 7->RGB16"},
       {"camera output video width"},
       {"camera output video height"},
@@ -664,6 +677,7 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       {"audio id: audio id information. screen record: audio sink node id which can be obtained by `wpctl status` command"},
       {"audio sample format: 8->8 bit, 16->16 bit singed, 24->24 bit singed, 32->32 bit singed"},
       {"enable screen record. Configure weston.ini file before use. 1.Add new `[output]` section and `name=pipewire`,`mirror-of=HDMI-A-1`,`mode=1920x1080@60` 2.Add `backends=drm,pipewire` in `[core]` section. 3.Restart weston by `systemctl restart weston`"},
+      {"select libcamera pipeline match list for cameras such as os08a20 and ox03c10"},
       {"display application log"},
       {0, 0, 0, 0}
     };
@@ -706,11 +720,12 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       {"audio_id",  required_argument, 0, 'A'},
       {"sample_format",  required_argument, 0, 'F'},
       {"record_screen", no_argument,       &record_screen, 1},
+      {"libcamera_match_list",    required_argument, 0, 'L'},
       {"verbose", no_argument,       &verbose, 1},
       {0, 0, 0, 0}
     };
 
-    c = getopt_long (argc, argv, "a:s:c:w:e:u:f:k:t:q:i:v:n:z:o:r:x:g:d:y:A:F:",
+    c = getopt_long (argc, argv, "a:s:c:w:e:u:f:k:t:q:i:v:n:z:o:r:x:g:d:y:A:F:L:",
         long_options, &option_index);
 
     /* Detect the end of the options. */
@@ -773,8 +788,21 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
           pOpt->video_effect = atoi (optarg);
         break;
       case 'i':
-        if (optarg)
-          pOpt->camera_id = atoi (optarg);
+        if (!optarg)
+          break;
+
+        /* For sources except libcamerasrc, it's a numeric device index */
+        pOpt->camera_id = atoi (optarg);
+
+        /* For libcamerasrc, it's a camera name string */
+        if (strlen (optarg) >= sizeof(pOpt->camera_name)) {
+          LOG_ERROR ("camera name too long\n");
+          ret = -1;
+          break;
+        }
+
+        strncpy (pOpt->camera_name, optarg, sizeof (pOpt->camera_name) - 1);
+        pOpt->camera_name[sizeof (pOpt->camera_name) - 1] = '\0';
         break;
       case 'v':
         if (optarg)
@@ -815,6 +843,11 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       case 'F':
         if (optarg)
           pOpt->sample_format = atoi (optarg);
+        break;
+      case 'L':
+        /* pipeline_match_list points directly into argv and valid only within main() */
+        if (optarg)
+          pOpt->pipeline_match_list = optarg;
         break;
       case 'h':
         printf ("Usage: grecorder-1.0 [OPTION]\n");
@@ -884,7 +917,14 @@ int main(int argc, char* argv[])
     LOG_ERROR ("recorder_parse_options fail.\n");
     exit (1);
   }
-  
+
+  if (options.video_source == RE_VIDEO_SOURCE_LIBCAMERASRC) {
+    if (options.pipeline_match_list) {
+      setenv ("LIBCAMERA_PIPELINES_MATCH_LIST", options.pipeline_match_list, 1);
+      LOG_INFO ("Select libcamera pipeline match list: %s\n", options.pipeline_match_list);
+    }
+  }
+
   recorder = recorder_engine_create();
   if (recorder == NULL) {
     LOG_ERROR ("RecorderEngineCreate fail.\n");

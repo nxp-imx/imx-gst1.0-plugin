@@ -72,7 +72,8 @@ typedef REuint32    REresult;
 #define RE_VIDEO_SOURCE_TEST                ((REuint32) 0x00000003)
 #define RE_VIDEO_SOURCE_SCREEN              ((REuint32) 0x00000004)
 #define RE_VIDEO_SOURCE_PIPEWIRE            ((REuint32) 0x00000005)
-#define RE_VIDEO_SOURCE_LIST_END            ((REuint32) 0x00000006)
+#define RE_VIDEO_SOURCE_LIBCAMERASRC        ((REuint32) 0x00000006)
+#define RE_VIDEO_SOURCE_LIST_END            ((REuint32) 0x00000007)
 
 #define RE_COLORFORMAT_DEFAULT              ((REuint32) 0x00000000)
 #define RE_COLORFORMAT_YUV420PLANAR         ((REuint32) 0x00000001)
@@ -141,6 +142,8 @@ typedef REuint32    REresult;
 #define RE_EVENT_OBJECT_POSITION            ((REuint32) 0x0000000A)
 #define RE_EVENT_LIST_END                   ((REuint32) 0x0000000B)
 
+#define RE_MAX_CAMERA_NAME_BUF_LEN          ((REuint32) 0x000000FF)
+
 typedef struct RERawVideoSettings_ {
   REuint32 videoFormat;
   REuint32 width;
@@ -208,6 +211,7 @@ typedef struct RecorderEngine_
   REresult (*get_camera_capabilities)(RecorderEngineHandle handle, REuint32 index);
   REresult (*set_camera_output_settings)(RecorderEngineHandle handle, RERawVideoSettings *videoProperty);
   REresult (*record_screen)(RecorderEngineHandle handle, REboolean bRecordScreen);
+  REresult (*set_camera_name)(RecorderEngineHandle handle, REchar *cameraName);
 
   /* View finder interface */
   REresult (*disable_viewfinder)(RecorderEngineHandle handle, REboolean bDisableViewfinder);

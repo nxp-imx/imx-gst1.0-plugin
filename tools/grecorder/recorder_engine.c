@@ -1241,7 +1241,26 @@ setup_pipeline (gRecorderEngine *recorder)
     else
       wrapper = gst_element_factory_make ("wrappercamerabinsrc", NULL);
 
-    camerasrc = gst_parse_bin_from_description (recorder->videosrc_name, TRUE, NULL);
+    /* For libcamerasrc, embed a capsfilter directly into the source bin
+     * so that the camera hardware negotiates the correct format and resolution.
+     * Without this, libcamerasrc picks its own preferred format or resolution
+     * regardless of what camera_output_caps requests downstream. */
+    if (g_strcmp0 (recorder->videosrc_name, "libcamerasrc") == 0
+        && recorder->camera_output_caps) {
+      gchar *caps_str = gst_caps_to_string (recorder->camera_output_caps);
+      gchar *src_desc = g_strdup_printf ("%s ! capsfilter caps=\"%s\"",
+          recorder->videosrc_name, caps_str);
+      GST_INFO ("libcamerasrc bin description: %s", src_desc);
+      camerasrc = gst_parse_bin_from_description (src_desc, TRUE, NULL);
+      g_free (caps_str);
+      g_free (src_desc);
+      if (!camerasrc) {
+        GST_ERROR ("Failed to create libcamerasrc bin");
+        return RE_RESULT_INTERNAL_ERROR;
+      }
+    } else {
+      camerasrc = gst_parse_bin_from_description (recorder->videosrc_name, TRUE, NULL);
+    }
 
     if (g_strcmp0(recorder->videosrc_name, "videotestsrc") == 0) {
       GValue item = G_VALUE_INIT;
@@ -1297,6 +1316,24 @@ setup_pipeline (gRecorderEngine *recorder)
           g_object_set (recorder->video_src, "keepalive-time", 50, NULL);
         }
       }
+    }
+
+    if (g_strcmp0(recorder->videosrc_name, "libcamerasrc") == 0) {
+      GValue item = G_VALUE_INIT;
+      GstElement *video_src;
+
+      GstIterator *it = gst_bin_iterate_sources ((GstBin*)camerasrc);
+      if (gst_iterator_next (it, &item) != GST_ITERATOR_OK) {
+        g_warning("%s(): gst_iterator_next failed\n", __FUNCTION__);
+        gst_iterator_free (it);
+        return RE_RESULT_INTERNAL_ERROR;
+      }
+      video_src = g_value_get_object (&item);
+      if (video_src && recorder->videodevice_name)
+        g_object_set (video_src, "camera-name", recorder->videodevice_name, NULL);
+
+      g_value_unset (&item);
+      gst_iterator_free (it);
     }
 
     g_object_set (wrapper, "video-source", camerasrc, NULL);
@@ -2092,6 +2129,7 @@ static REresult set_video_source(RecorderEngineHandle handle, REuint32 vs)
     { RE_VIDEO_SOURCE_TEST, (REchar *)"videotestsrc" },
     { RE_VIDEO_SOURCE_SCREEN, (REchar *)"ximagesrc ! queue ! imxcompositor_ipu" },
     { RE_VIDEO_SOURCE_PIPEWIRE, (REchar *)"pipewiresrc" },
+    { RE_VIDEO_SOURCE_LIBCAMERASRC, (REchar *)"libcamerasrc" },
   };
 
   recorder->videosrc_name = key_value_pair (vs, kKeyMap, sizeof(kKeyMap));
@@ -2115,6 +2153,29 @@ static REresult set_camera_id(RecorderEngineHandle handle, REuint32 cameraId)
     recorder->videodevice_name = g_strdup_printf ("/dev/video%d", cameraId);
 
   GST_INFO ("chose video device %s", recorder->videodevice_name);
+
+  return RE_RESULT_SUCCESS;
+}
+
+static REresult set_camera_name(RecorderEngineHandle handle, REchar *cameraName)
+{
+  RecorderEngine *h = (RecorderEngine *)(handle);
+  gRecorderEngine *recorder = (gRecorderEngine *)(h->pData);
+
+  if (recorder->videodevice_name) {
+    g_free (recorder->videodevice_name);
+    recorder->videodevice_name = NULL;
+  }
+
+  if (cameraName && cameraName[0] != '\0')
+    recorder->videodevice_name = g_strdup (cameraName);
+  else
+    recorder->videodevice_name = NULL;
+
+  if (recorder->videodevice_name)
+    GST_INFO ("chose video device %s", recorder->videodevice_name);
+  else
+    GST_INFO ("No video device specified, will use default");
 
   return RE_RESULT_SUCCESS;
 }
@@ -2994,6 +3055,7 @@ RecorderEngine * recorder_engine_create()
   h->set_audio_output_settings = set_audio_output_settings;
   h->set_video_source = set_video_source;
   h->set_camera_id = set_camera_id;
+  h->set_camera_name = set_camera_name;
   h->record_screen = record_screen;
   h->get_camera_capabilities = get_camera_capabilities;
   h->set_camera_output_settings = set_camera_output_settings;
