@@ -167,7 +167,15 @@ static void gst_imx_video_convert_set_property (GObject * object,
 
   switch (prop_id) {
     case PROP_OUTPUT_ROTATE:
-      imxvct->rotate = g_value_get_enum (value);
+      Imx2DRotationMode rotate = g_value_get_enum (value);
+      /* For some devices, need to verify if the conversion is supported.
+       * Set rotation to device immediately once it's been updated */
+      if (device->set_rotate &&
+          device->set_rotate(device, rotate) < 0) {
+        GST_WARNING_OBJECT (imxvct, "set rotate failed");
+        break;
+      }
+      imxvct->rotate = rotate;
       break;
     case PROP_DEINTERLACE_MODE:
       imxvct->deinterlace = g_value_get_enum (value);

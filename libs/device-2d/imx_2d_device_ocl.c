@@ -268,6 +268,8 @@ static gint imx_ocl_config_input(Imx2DDevice *device, Imx2DVideoInfo* in_info)
   ocl->src_fmt.top    = 0;
   ocl->src_fmt.range  = OCL_RANGE_LIMITED;
   ocl->src_fmt.colorspace  = OCL_COLORSPACE_DEFAULT;
+  /* NOTE: src_fmt.rotate is intentionally not reset here;
+   * it is managed independently via imx_ocl_set_rotate(). */
 
   if (in_info->tile_type == IMX_2D_TILE_AMHPION) {
     ocl->src_fmt.stride = in_info->stride / (in_map->bpp/8);
@@ -356,6 +358,7 @@ static gint imx_ocl_convert (Imx2DDevice *device, Imx2DFrame *dst, Imx2DFrame *s
 {
   gint ret = 0;
   unsigned long paddr = 0;
+  OCL_OPCODE_TYPE opcode = OCL_OPCODE_CSC;
   OCL_RESULT ocl_result = OCL_SUCCESS;
 
   if (!device || !device->priv || !dst || !src || !dst->mem || !src->mem)
@@ -541,6 +544,7 @@ static gint imx_ocl_convert (Imx2DDevice *device, Imx2DFrame *dst, Imx2DFrame *s
           ocl->warp_param.width, ocl->warp_param.height);
       return -1;
     }
+    opcode = OCL_OPCODE_WARP;
   }
 
   ocl_result = OCL_SetParam(ocl->ocl_handle, OCL_PARAM_INDEX_INPUT_FORMAT, &ocl->src_fmt);
@@ -549,6 +553,12 @@ static gint imx_ocl_convert (Imx2DDevice *device, Imx2DFrame *dst, Imx2DFrame *s
     GST_ERROR("set parameter error, ret: %d", ocl_result);
   }
 
+  /* Some parameters such as rotation may be updated at runtime
+   * and should verify if the conversion is supported */
+  if (OCL_SUCCESS != OCL_CheckConversion(opcode, &ocl->src_fmt, &ocl->dst_fmt)) {
+    GST_ERROR ("conversion can't be supported, opcode: %d", opcode);
+    return -1;
+  }
   ret = OCL_Convert(ocl->ocl_handle, &ocl->src_buf, &ocl->dst_buf);
 
   if (ocl->align_flag == OCL_ALIGN_FLAG_DOWNSCALE
@@ -568,7 +578,41 @@ err:
 
 static gint imx_ocl_set_rotate (Imx2DDevice *device, Imx2DRotationMode rot)
 {
-  GST_TRACE ("set rotate: %d", rot);
+  Imx2DDeviceOcl *ocl;
+  OCL_ROTATE ocl_rotate;
+
+  if (!device || !device->priv)
+    return -1;
+
+  ocl = (Imx2DDeviceOcl *) (device->priv);
+  switch (rot) {
+    case IMX_2D_ROTATION_0:
+      ocl_rotate = OCL_ROTATE_0;
+      break;
+    case IMX_2D_ROTATION_90:
+      ocl_rotate = OCL_ROTATE_90;
+      break;
+    case IMX_2D_ROTATION_180:
+      ocl_rotate = OCL_ROTATE_180;
+      break;
+    case IMX_2D_ROTATION_270:
+      ocl_rotate = OCL_ROTATE_270;
+      break;
+    case IMX_2D_ROTATION_HFLIP:
+      ocl_rotate = OCL_ROTATE_HFLIP;
+      break;
+    case IMX_2D_ROTATION_VFLIP:
+      ocl_rotate = OCL_ROTATE_VFLIP;
+      break;
+    default:
+      GST_WARNING ("unknown rotation mode %d, fallback to 0", rot);
+      ocl_rotate = OCL_ROTATE_0;
+      break;
+  }
+
+  /* Apply rotation/flip on input */
+  ocl->src_fmt.rotate = ocl_rotate;
+  GST_TRACE ("set rotate: %d -> ocl_rotate: %d", rot, ocl_rotate);
   return 0;
 }
 
@@ -581,7 +625,29 @@ static gint imx_ocl_set_deinterlace (Imx2DDevice *device,
 
 static Imx2DRotationMode imx_ocl_get_rotate (Imx2DDevice* device)
 {
-  return IMX_2D_ROTATION_0;
+  Imx2DDeviceOcl *ocl;
+
+  if (!device || !device->priv)
+    return IMX_2D_ROTATION_0;
+
+  ocl = (Imx2DDeviceOcl *) (device->priv);
+  switch (ocl->src_fmt.rotate) {
+    case OCL_ROTATE_0:
+      return IMX_2D_ROTATION_0;
+    case OCL_ROTATE_90:
+      return IMX_2D_ROTATION_90;
+    case OCL_ROTATE_180:
+      return IMX_2D_ROTATION_180;
+    case OCL_ROTATE_270:
+      return IMX_2D_ROTATION_270;
+    case OCL_ROTATE_HFLIP:
+      return IMX_2D_ROTATION_HFLIP;
+    case OCL_ROTATE_VFLIP:
+      return IMX_2D_ROTATION_VFLIP;
+    default:
+      GST_WARNING ("unknown ocl rotation mode %d, fallback to 0", ocl->src_fmt.rotate);
+      return IMX_2D_ROTATION_0;
+  }
 }
 
 static Imx2DDeinterlaceMode imx_ocl_get_deinterlace (Imx2DDevice* device)
@@ -591,7 +657,7 @@ static Imx2DDeinterlaceMode imx_ocl_get_deinterlace (Imx2DDevice* device)
 
 static gint imx_ocl_get_capabilities (Imx2DDevice* device)
 {
-  gint capabilities = IMX_2D_DEVICE_CAP_CSC;
+  gint capabilities = IMX_2D_DEVICE_CAP_CSC | IMX_2D_DEVICE_CAP_ROTATE;
 
   if (imx_soc_in_group ("imx9")) {
     capabilities |= IMX_2D_DEVICE_CAP_WARP;
@@ -702,6 +768,8 @@ static gboolean imx_ocl_check_conversion (Imx2DDevice *device, GstCaps *input_ca
   ocl_dst_fmt.interlace = dst_info.interlace_type;
   imx_ocl_update_colorimetry (&ocl_src_fmt, src_info.colorimetry);
   imx_ocl_update_colorimetry (&ocl_dst_fmt, dst_info.colorimetry);
+  /* Apply rotation/flip on input */
+  ocl_src_fmt.rotate = ocl->src_fmt.rotate;
   if (OCL_SUCCESS != OCL_CheckConversion(opcode, &ocl_src_fmt, &ocl_dst_fmt)) {
     ret = FALSE;
   }
