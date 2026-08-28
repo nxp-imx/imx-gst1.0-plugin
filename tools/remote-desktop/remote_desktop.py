@@ -75,7 +75,7 @@ class WestonConfig:
                     if need_check:
                         param_pos = line.find(param)
                         if param_pos == 0:
-                            if is_enable == False:
+                            if not is_enable:
                                 # Disable the param
                                 line = "#" + line
                                 need_check = False
@@ -99,10 +99,10 @@ class WestonConfig:
                                 print (f"INFO: Add info: {param}")
                                 ret = Ret.PARAM_CHANGE
 
-                    file.write (line)
-                file.flush 
+                    file.write(line)
+                file.flush()
         except FileNotFoundError:
-            print (f"Error: Fail to configure the file: {self.file_name}")
+            print(f"Error: Fail to configure the file: {self.file_name}")
             ret = Ret.ERROR_FILE_NO_FOUND
         return ret
     def restart(self, time_sec):
@@ -164,7 +164,7 @@ class PipewireBackend (WestonConfig):
                             has_pipewire = True
                     elif (line_idx + 1) == len(lines):
                         # Append the paramter at the end of the file
-                        if has_pipewire == False:
+                        if not has_pipewire:
                             has_pipewire = True
                             line = line + append_str
                             print ("INFO: Add the parameters for pipewire output")
@@ -182,11 +182,11 @@ class PipewireBackend (WestonConfig):
 
                     line_idx += 1
                     if remove_line == 0:
-                        file.write (line)
-                file.flush
+                        file.write(line)
+                file.flush()
 
         except FileNotFoundError:
-            print ("Error: fail to configure the file: {self.file_name}")
+            print(f"Error: fail to configure the file: {self.file_name}")
             ret = Ret.ERROR_FILE_NO_FOUND
 
         return ret
@@ -196,8 +196,8 @@ class PipewireBackend (WestonConfig):
 
     def enable (self):
         ret = Ret.ERROR
-        if self.is_exist() == False:
-            print (f"ERROR: failed to find pipeiwre backend file, please install it first!")
+        if not self.is_exist():
+            print(f"ERROR: failed to find pipewire backend file, please install it first!")
             return ret
         # Set the parameters first and then enable the backend
         res_1 = self.set_parameters(True)
@@ -209,13 +209,13 @@ class PipewireBackend (WestonConfig):
                     print ("INFO: Change weston parameters, restart weston server now to enable pipewire backend")
                 ret = Ret.OK
         if ret == Ret.ERROR:
-            print (f"ERROR: failed to enable pipeiwre backend!")
+            print(f"ERROR: failed to enable pipewire backend!")
         return ret
 
-    def disable (self, time_sec = 2):
+    def disable(self, time_sec=2):
         ret = Ret.ERROR
-        if self.is_exist() == False:
-            print (f"ERROR: failed to find pipeiwre backend file, please install it first!")
+        if not self.is_exist():
+            print(f"ERROR: failed to find pipewire backend file, please install it first!")
             return ret
         # Disable the backend first and then remove the parameters
         res_1 = self.set_backend(False)
@@ -230,37 +230,46 @@ class PipewireBackend (WestonConfig):
                     print ("INFO: Change weston parameters, restart weston server now to disable pipewire backend")
                 ret = Ret.OK
         if ret == Ret.ERROR:
-            print (f"ERROR: failed to disable pipeiwre backend!")
+            print(f"ERROR: failed to disable pipewire backend!")
         return ret
 
 # Check and start pipewire and the related servers if needed
 class PipewireServer:
     def is_running(self):
         daemon_str = "/usr/bin/pipewire"
-        str = os.popen(f"ps aux | grep {daemon_str}").read()
-        daemon_line = str.split("\n")
+        result = os.popen(f"ps aux | grep {daemon_str}").read()
+        daemon_line = result.split("\n")
         if daemon_line:
-            id = daemon_line[0].split(" ")
-            if (id[-1] == daemon_str):
+            fields = daemon_line[0].split(" ")
+            if fields[-1] == daemon_str:
                 return True
         return False
     def start(self):
         os.system("systemctl --user --now enable pipewire wireplumber pipewire-pulse")
         #print ("INFO: Start pipewire server")
 
+def _get_local_ip():
+    """Return the local IP address used to reach the outside network."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(('8.8.8.8', 80))
+        local_ip = s.getsockname()[0]
+    finally:
+        s.close()
+    return local_ip
+
 # Screen recorder base class
 class ScreenRecorder:
-    # audio node id to be used to read audio data which is created by pipewire
-    audio_id = ""
-    work_path = "/tmp/pipewire_recorder"
-    record_process = ""
-
-    def __init__ (self, device, has_audio, audio_card, user_pipeline, keepalive_time = 33):
+    def __init__(self, device, has_audio, audio_card, user_pipeline, keepalive_time=33):
         self.device = device
         self.has_audio = has_audio
         self.audio_card = audio_card
         self.user_pipeline = user_pipeline
         self.keepalive_time = keepalive_time
+        # audio node id selected by pipewire
+        self.audio_id = ""
+        self.work_path = "/tmp/pipewire_recorder"
+        self.record_process = None
 
     def get_video_recorder_id(self):
         result = os.popen ('pw-top -b -n 1 | grep weston.pipewire | awk -F " " \'{print $2}\'').read()
@@ -291,15 +300,9 @@ class ScreenRecorder:
             return Ret.OK
 
     def get_local_ip(self):
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(('8.8.8.8', 80))
-            local_ip = s.getsockname()[0]
-        finally:
-            s.close()
-        return local_ip
+        return _get_local_ip()
 
-    def enable_device (self):
+    def enable_device(self):
         # Try to configure backend and enable it
         ret = self.device.enable()
         # Get recorder id only if backend is valid
@@ -307,18 +310,18 @@ class ScreenRecorder:
             self.video_recorder_id = self.get_video_recorder_id()
             if self.video_recorder_id == "":
                 ret = Ret.ERROR
-                print ("ERROR: failed to get video recorder id!")
+                print("ERROR: failed to get video recorder id!")
 
-            if self.has_audio:
-                ret = self.get_audio_recorder_id()
-            if ret == Ret.OK:
-                try:
-                    if not os.path.isdir(self.work_path):
-                        os.mkdir(self.work_path)
-                        #print (f"create directory to store files: {self.work_path}")
-                except OSError as e:
-                    print(f"ERROR: {e}, failed to create directory: {self.work_path}")
-                    ret = Ret.ERROR
+        if ret == Ret.OK and self.has_audio:
+            ret = self.get_audio_recorder_id()
+
+        if ret == Ret.OK:
+            try:
+                if not os.path.isdir(self.work_path):
+                    os.mkdir(self.work_path)
+            except OSError as e:
+                print(f"ERROR: {e}, failed to create directory: {self.work_path}")
+                ret = Ret.ERROR
         return ret
 
     def print_client_cmd(self, record_type, server_ip, payloader, audio_record, remote_control):
@@ -341,15 +344,15 @@ class ScreenRecorder:
 
         print (f"INFO: Please run the command on the client side: {cmd}\n")
 
-    def start (self, record_cmd):
+    def start(self, record_cmd):
         if record_cmd == "":
-            print ("ERROR: Record command is empty!")
+            print("ERROR: Record command is empty!")
             return Ret.ERROR
         self.record_process = subprocess.Popen(record_cmd, shell=True)
         return Ret.OK
 
-    def stop (self):
-        if self.record_process != "":
+    def stop(self):
+        if self.record_process is not None:
             self.record_process.terminate()
         return Ret.OK
 
@@ -396,11 +399,14 @@ class FileRecorder (ScreenRecorder):
         print ("Stop file recording to the file")
 
 # Record screen data to HLS stream
-class HlsRecorder (ScreenRecorder):
+class HlsRecorder(ScreenRecorder):
     hls_playlist = "screen_play.m3u8"
     hls_segment = "screen_segment"
-    http_process = ""
     port = 9999
+
+    def __init__(self, device, has_audio, audio_card, user_pipeline, keepalive_time=33):
+        super().__init__(device, has_audio, audio_card, user_pipeline, keepalive_time)
+        self.http_process = None
 
     def start (self):
         if self.user_pipeline != "":
@@ -443,7 +449,7 @@ class HlsRecorder (ScreenRecorder):
 
     def stop (self):
         super().stop()
-        if self.http_process != "":
+        if self.http_process is not None:
             self.http_process.terminate()
         print ("INFO: Stop recording as a HLS server")
 
@@ -463,9 +469,9 @@ class RtspRecorder (ScreenRecorder):
         self.payloader = payloader
         if self.has_audio:
             self.payloader = StreamPayloader.RTP_MP2_PAY
-            print ("INFO: Palyloader is fixed to rtpmp2tpay for AV stream")
+            print("INFO: Payloader is fixed to rtpmp2tpay for AV stream")
 
-    def rtsp_server_is_exist (self, path, server_name):
+    def rtsp_server_is_exist(self, path, server_name):
         all_files = os.listdir(path)
         for file in all_files:
             if fnmatch.fnmatch(file, server_name):
@@ -527,11 +533,11 @@ class RtpRecorder (ScreenRecorder):
         self.remote_control = remote_control
         if self.has_audio:
             self.payloader = StreamPayloader.RTP_MP2_PAY
-            print ("INFO: Palyloader is fixed to rtpmp2tpay for AV stream")
+            print("INFO: Payloader is fixed to rtpmp2tpay for AV stream")
 
-    def start (self):
+    def start(self):
         if self.user_pipeline != "":
-            print (f"INFO: Run user-defined pipeline: {self.user_pipeline}")
+            print(f"INFO: Run user-defined pipeline: {self.user_pipeline}")
             return super().start(self.user_pipeline)
 
         if self.receiver_ip == "":
@@ -581,28 +587,19 @@ class RtpRecorder (ScreenRecorder):
 class RemoteControl:
     input_path = "/usr/bin"
     input_server = "remote_input"
-    input_process = ""
 
-    def remote_input_is_exist (self, path, server_name):
-        all_files = os.listdir(path)
-        for file in all_files:
-            if fnmatch.fnmatch(file, server_name):
-                return True
-        return False
-    
+    def __init__(self):
+        self.input_process = None
+
+    def remote_input_is_exist(self, path, server_name):
+        return any(fnmatch.fnmatch(f, server_name) for f in os.listdir(path))
+
     def get_local_ip(self):
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(('8.8.8.8', 80))
-            local_ip = s.getsockname()[0]
-        finally:
-            s.close()
-        return local_ip
+        return _get_local_ip()
 
-    def start (self, mode, server_ip):
-        # Check remote input is exist
-        if self.remote_input_is_exist(self.input_path, self.input_server) == False:
-            print (f"ERROR: {self.input_server} is not found. Please install it to {self.input_path}/")
+    def start(self, mode, server_ip):
+        if not self.remote_input_is_exist(self.input_path, self.input_server):
+            print(f"ERROR: {self.input_server} is not found. Please install it to {self.input_path}/")
             return Ret.ERROR
         # Start remote control 
         if mode == WorkMode.SERVER:
@@ -613,22 +610,21 @@ class RemoteControl:
         print ("INFO: Start remote control")
         return Ret.OK
 
-    def stop (self):
-        if self.input_process != "":
+    def stop(self):
+        if self.input_process is not None:
             self.input_process.terminate()
-        print ("INFO: Stop remote control")
+        print("INFO: Stop remote control")
 
 # Screen Player base class
 class ScreenPlayer:
-    play_process = ""
-    audio_device = ""
-
-    def __init__ (self, has_audio, payloader, audio_card = "", user_pipeline = ""):
+    def __init__(self, has_audio, payloader, audio_card="", user_pipeline=""):
         self.has_audio = has_audio
         self.payloader = payloader
         self.audio_card = audio_card
         self.user_pipeline = user_pipeline
         self.log_redirect = " >>/dev/null 2>&1"
+        self.play_process = None
+        self.audio_device = ""
 
     def get_audio_device (self):
         if self.audio_card == "":
@@ -654,10 +650,10 @@ class ScreenPlayer:
         self.play_process = subprocess.Popen(play_cmd + self.log_redirect, shell=True)
         return Ret.OK
 
-    def stop (self):
-        if self.play_process != "":
+    def stop(self):
+        if self.play_process is not None:
             self.play_process.terminate()
-        print ("INFO: Stop playing")
+        print("INFO: Stop playing")
 
 # RTSP player for client mode
 class RtspPlayer (ScreenPlayer):
@@ -819,10 +815,11 @@ if __name__ == "__main__":
         sys.exit(0)
 
     # Create a remote control instance if enabled
+    remote_control = None
     if args.remote_control:
         remote_control = RemoteControl()
         if remote_control.start(args.mode, args.server_ip) != Ret.OK:
-            print ("ERROR: Failed to enable remote control, please check the configuration")
+            print("ERROR: Failed to enable remote control, please check the configuration")
 
     try:
         if ret == Ret.OK:
@@ -831,7 +828,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     finally:
-        if args.remote_control:
+        if remote_control is not None:
             remote_control.stop()
 
         if args.mode == WorkMode.CLIENT:
