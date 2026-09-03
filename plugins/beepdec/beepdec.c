@@ -16,7 +16,7 @@
 
 /*
  * Copyright (c) 2011-2016, Freescale Semiconductor, Inc. All rights reserved.
- * Copyright 2017 NXP
+ * Copyright 2017,2026 NXP
  *
  */
 
@@ -434,6 +434,28 @@ static gboolean beep_dec_set_format(GstAudioDecoder *dec, GstCaps *caps)
     do{
         beepdec = GST_BEEP_DEC (dec);
 
+        /* set_format is called again when the input caps change, e.g. an audio
+         * track switch. Reusing a decoder handle that was initialised for the
+         * previous stream leaves stale internal state (for AAC-Plus the SBR/PS
+         * layers are not rebuilt), which makes every new frame fail to decode.
+         * Compare the new caps with the ones used to create the current handle;
+         * if they differ, destroy the handle here so it is recreated below with
+         * the new codec_data. prev_caps is NULL on the initial open, so this is
+         * a no-op for the first negotiation. */
+        if (beepdec->handle && beepdec->prev_caps
+            && !gst_caps_is_equal (beepdec->prev_caps, caps)) {
+          GST_INFO_OBJECT (beepdec,
+              "caps changed, recreating decoder handle for new stream");
+          if (beepdec->beep_interface && beepdec->beep_interface->deleteDecoder) {
+            beepdec->beep_interface->deleteDecoder (beepdec->handle);
+          }
+          beepdec->handle = NULL;
+          beepdec->set_codec_data = FALSE;
+          beepdec->err_cnt = 0;
+          beepdec->in_cnt = 0;
+          beepdec->decoding_error = FALSE;
+        }
+
         if (beepdec->beep_interface == NULL || beepdec->dsp_dec == TRUE) {
           if (beepdec->beep_interface == NULL) {
             beepdec->beep_interface = beep_core_create_interface_from_caps_dsp (caps);
@@ -527,6 +549,11 @@ dsp_fail:
         beepdec->handle = NULL;
     }
 
+    /* Remember the caps that the current decoder handle was initialised with,
+     * so a later set_format() can detect a track switch by comparing caps. */
+    if (ret == TRUE) {
+        gst_caps_replace (&beepdec->prev_caps, caps);
+    }
 
     GST_LOG_OBJECT (beepdec,"beep_dec_set_format called ret=%d", ret);
     return ret;
@@ -552,6 +579,7 @@ static gboolean beep_dec_start (GstAudioDecoder * dec)
     beepdec->decoding_error = FALSE;
     beepdec->dsp_dec = FALSE;
     beepdec->last_timestamp = 0;
+    gst_caps_replace (&beepdec->prev_caps, NULL);
 
     gst_audio_decoder_set_estimate_rate(dec, TRUE);
 
@@ -587,6 +615,8 @@ static gboolean beep_dec_stop (GstAudioDecoder * dec)
 
     beep_core_destroy_interface (beepdec->beep_interface);
     beepdec->beep_interface = NULL;
+
+    gst_caps_replace (&beepdec->prev_caps, NULL);
 
     GST_LOG_OBJECT (beepdec,"beep_dec_stop called ");
     return TRUE;

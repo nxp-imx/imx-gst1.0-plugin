@@ -16,7 +16,7 @@
 
 /*
  * Copyright (c) 2011-2014, Freescale Semiconductor, Inc. All rights reserved. 
- * Copyright 2017-2018 NXP
+ * Copyright 2017-2018,2026 NXP
  *
  */
 
@@ -94,6 +94,7 @@ struct _GstBeepDec
     gboolean decoding_error;
     gboolean dsp_dec;       /* use hifi decoder or not*/
     GstClockTime last_timestamp;
+    GstCaps *prev_caps;     /* caps used to init the current decoder handle */
 };
 
 struct _GstBeepDecClass
