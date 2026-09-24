@@ -29,7 +29,7 @@ static gint
 gst_imxasrc_resampler_init (GstImxASRCResampler * resampler)
 {
   static gsize init_gonce = 0;
-  gint ret;
+  gint ret = 0;
 
   if (g_once_init_enter (&init_gonce)) {
 
@@ -59,6 +59,9 @@ gst_imxasrc_resampler_init (GstImxASRCResampler * resampler)
       g_slice_free (ASRCHWConfig, resampler->asrc_hw);
       return ret;
     }
+  } else {
+    GST_WARNING ("unknown resampler method %d", resampler->method);
+    return -1;
   }
 
   return ret;
@@ -68,7 +71,7 @@ static gint
 gst_imxasrc_resampler_process (GstImxASRCResampler *resampler, gpointer in[],
     gsize in_frames, gpointer out[], gsize out_frames)
 {
-  gint ret;
+  gint ret = 0;
 
   if (resampler->method == GST_IMXASRC_METHOD_HW) {
     ret = imx_asrc_hw_resample (resampler->asrc_hw, in, in_frames, out, out_frames);
@@ -83,6 +86,9 @@ gst_imxasrc_resampler_process (GstImxASRCResampler *resampler, gpointer in[],
       GST_ERROR ("imx_asrc_sw_resample failed");
       return ret;
     }
+  } else {
+    GST_WARNING ("unknown resampler method %d", resampler->method);
+    return -1;
   }
 
   return ret;

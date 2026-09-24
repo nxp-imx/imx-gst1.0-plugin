@@ -1500,6 +1500,11 @@ setup_pipeline (gRecorderEngine *recorder)
     }
   }
 
+  if (!res) {
+    GST_ERROR ("failed to setup one or more pipeline elements");
+    goto error;
+  }
+
   if (recorder->imagepp_name) {
     ipp = create_ipp_bin (recorder);
     if (ipp) {
