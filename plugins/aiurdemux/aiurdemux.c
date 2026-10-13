@@ -1448,7 +1448,7 @@ static GstFlowReturn aiurdemux_loop_state_header (GstAiurDemux * demux)
   AiurCoreInterface *IParser = demux->core_interface;
   FslParserHandle handle = demux->core_handle;
   uint64 start_time_us = 0;
-  int32 i = 0;
+  guint32 i = 0;
   uint64 duration = 0;
   gboolean need_init_index = TRUE;
   gchar * index_file = NULL;
@@ -1506,6 +1506,22 @@ static GstFlowReturn aiurdemux_loop_state_header (GstAiurDemux * demux)
     parser_result = IParser->getNumTracks(handle,&demux->track_count);
     if(parser_result != PARSER_SUCCESS)
         break;
+
+    /* track_count is reported by the core parser from untrusted container
+       data and must not be trusted as an array bound. demux->streams[] has a
+       fixed capacity of GST_AIURDEMUX_MAX_STREAMS and the per stream bit mask
+       stored in valid_mask is 32 bit wide, so the extra tracks can not be
+       handled at all. Disable them in the parser and clamp the count here so
+       that aiurdemux_parse_streams() can never write past streams[]. */
+    if (demux->track_count > GST_AIURDEMUX_MAX_STREAMS) {
+        GST_WARNING_OBJECT (demux,
+            "parser reported %u tracks, only %u are supported, "
+            "ignoring the remaining tracks",
+            demux->track_count, GST_AIURDEMUX_MAX_STREAMS);
+        for (i = GST_AIURDEMUX_MAX_STREAMS; i < demux->track_count; i++)
+            IParser->enableTrack (handle, i, FALSE);
+        demux->track_count = GST_AIURDEMUX_MAX_STREAMS;
+    }
 
     //get progreme number and parse programes
     if(IParser->getNumPrograms)

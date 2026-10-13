@@ -296,7 +296,7 @@ struct _GstAiurDemux
     gboolean seekable;
     gboolean isMPEG;
     uint64 movie_duration;
-    uint32     track_count; //temp number for track count
+    guint32     track_count; //temp number for track count
     guint32     n_streams;
     guint32     n_video_streams;
     guint32     n_audio_streams;
