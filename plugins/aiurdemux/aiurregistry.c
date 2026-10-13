@@ -34,7 +34,6 @@
  */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <dlfcn.h>
 
 #include "aiurregistry.h"
@@ -49,9 +48,6 @@
 #else
 #define AIUR_REGISTRY_FILE_DEFAULT "/usr/share/aiur_registry_1.0.arm.cf"
 #endif
-
-#define AIUR_REGISTRY_FILE_ENV_NAME "AIUR_REGISTRY"
-
 
 static GstsutilsEntry *g_aiur_caps_entry = NULL;
 
@@ -253,11 +249,8 @@ aiur_core_get_caps ()
   GstCaps *caps = NULL;
 
   if(g_aiur_caps_entry == NULL){
-    char *aiurenv = getenv (AIUR_REGISTRY_FILE_ENV_NAME);
-    if (aiurenv == NULL) {
-      aiurenv = AIUR_REGISTRY_FILE_DEFAULT;
-    }
-    g_aiur_caps_entry = gstsutils_init_entry(aiurenv);
+    /* VIMX-549: fixed registry path, no env override to avoid arbitrary dlopen */
+    g_aiur_caps_entry = gstsutils_init_entry(AIUR_REGISTRY_FILE_DEFAULT);
   }
 
   caps = aiur_get_caps_from_entry(g_aiur_caps_entry);
