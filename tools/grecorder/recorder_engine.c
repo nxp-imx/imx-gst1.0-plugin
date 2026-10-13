@@ -2824,6 +2824,8 @@ static REresult start(RecorderEngineHandle handle)
   REresult ret = RE_RESULT_SUCCESS;
   RecorderEngine *h = (RecorderEngine *)(handle);
   gRecorderEngine *recorder = (gRecorderEngine *)(h->pData);
+  gint max_record_width = 1920;
+  gint max_record_height = 1080;
 
   g_mutex_lock (&recorder->lock);
 
@@ -2833,8 +2835,19 @@ static REresult start(RecorderEngineHandle handle)
     return RE_RESULT_WRONG_STATE;
   }
 
-  if (recorder->image_width > 1920 || recorder->image_height > 1080) {
-    GST_ERROR ("invalid parameter for video recording.");
+  /* SoCs whose VPU encoder supports 4K (declared via the vpu_4k_enc feature
+   * in imx_soc_features.ini) can record up to 3840x2160. Other parts stay
+   * at 1080p. */
+  if (imx_soc_has_feature ("vpu_4k_enc")) {
+    max_record_width = 3840;
+    max_record_height = 2160;
+  }
+
+  if (recorder->image_width > max_record_width
+      || recorder->image_height > max_record_height) {
+    GST_ERROR ("invalid parameter for video recording: %dx%d exceeds the "
+        "maximum supported record size %dx%d.", recorder->image_width,
+        recorder->image_height, max_record_width, max_record_height);
     g_mutex_unlock (&recorder->lock);
     return RE_RESULT_PARAMETER_INVALID;
   }
