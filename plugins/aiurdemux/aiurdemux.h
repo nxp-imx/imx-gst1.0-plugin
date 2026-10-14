@@ -267,7 +267,8 @@ struct _AiurDemuxStream
     guint buf_queue_size_max;
 
     GstAdapter *adapter;
-    uint32 adapter_buffer_size;
+    /* VIMX-931: use gsize to match gst_adapter API types */
+    gsize adapter_buffer_size;
 
     AiurSampleStat sample_stat;
 
