@@ -164,10 +164,15 @@ gst_spdifdemux_create_spdif_parser_interface (GstSpdifDemux * spdif,
   /* Open lib */
   GST_DEBUG_OBJECT (spdif, "open lib");
   spdif->dl_handle = dlopen (dl_name, RTLD_LAZY);
+  if (spdif->dl_handle == NULL) {
+    GST_ERROR_OBJECT (spdif, "dlopen failed: %s", dlerror ());
+    goto fail;
+  }
   spdif_parser_query_interface =
       dlsym (spdif->dl_handle, "spdif_parser_query_interface");
   if (spdif_parser_query_interface == NULL) {
-    g_print ("can not find symbol %s\n", "spdif_parser_query_interface");
+    GST_ERROR_OBJECT (spdif, "can not find symbol %s",
+        "spdif_parser_query_interface");
     goto fail;
   }
 
@@ -197,13 +202,12 @@ gst_spdifdemux_create_spdif_parser_interface (GstSpdifDemux * spdif,
   if (inf->spdif_parser_get_version_info) {
     spdif->spdif_parser_id = (inf->spdif_parser_get_version_info) ();
     if (spdif->spdif_parser_id) {
-      g_print ("spdif parser version: %s\n file: %s\n", spdif->spdif_parser_id,
-          dl_name);
+      g_print ("spdif parser version: %s\n", spdif->spdif_parser_id);
     } else {
-      g_print (" can not read spdif parser version information ");
+      GST_WARNING_OBJECT (spdif, "can not read spdif parser version information");
     }
   } else {
-    g_print (" No valid version reading function ");
+    GST_WARNING_OBJECT (spdif, "No valid version reading function");
   }
 
   spdif->spdif_parser_if = inf;
@@ -213,6 +217,7 @@ fail:
   GST_ERROR_OBJECT (spdif, "exec fail");
   if (spdif->dl_handle) {
     dlclose (spdif->dl_handle);
+    spdif->dl_handle = NULL;
   }
   return FALSE;
 }
