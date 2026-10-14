@@ -38,6 +38,8 @@
 
 #include "aiurregistry.h"
 
+GST_DEBUG_CATEGORY_EXTERN (aiurdemux_debug);
+#define GST_CAT_DEFAULT aiurdemux_debug
 
 #define CORE_QUERY_INTERFACE_API_NAME "FslParserQueryInterface"
 
@@ -126,15 +128,14 @@ _aiur_core_create_interface_from_entry (gchar * dl_name)
   dl_handle = dlopen (dl_name, RTLD_LAZY);
 
   if (!dl_handle) {
-    g_print ("Demux core %s error or missed! \n(Err: %s)\n",
-            dl_name, dlerror ());
+    GST_ERROR ("Demux core error or missed! (Err: %s)", dlerror ());
     goto fail;
   }
 
   query_interface = dlsym (dl_handle, CORE_QUERY_INTERFACE_API_NAME);
 
   if (query_interface == NULL) {
-    g_print ("can not find symbol %s\n", CORE_QUERY_INTERFACE_API_NAME);
+    GST_ERROR ("can not find symbol %s", CORE_QUERY_INTERFACE_API_NAME);
     goto fail;
   }
   inf = g_new0 (AiurCoreInterface, 1);
@@ -157,8 +158,7 @@ _aiur_core_create_interface_from_entry (gchar * dl_name)
   if (inf->getVersionInfo) {
     inf->coreid = (inf->getVersionInfo) ();
     if (inf->coreid) {
-      g_print ("\n====== AIUR: %s build on %s %s. ======\n\tCore: %s\n file: %s\n",
-              VERSION, __DATE__,__TIME__, inf->coreid, dl_name);
+      g_print ("\n====== AIUR: Core: %s ======\n", inf->coreid);
     }
   }
   //inf->dlentry = g_aiur_caps_entry;
