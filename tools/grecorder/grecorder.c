@@ -725,7 +725,7 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       {0, 0, 0, 0}
     };
 
-    c = getopt_long (argc, argv, "a:s:c:w:e:u:f:k:t:q:i:v:n:z:o:r:x:g:d:y:A:F:L:",
+    c = getopt_long (argc, argv, "a:s:c:w:e:u:f:k:t:q:i:v:n:z:o:p:r:x:g:d:y:A:F:L:",
         long_options, &option_index);
 
     /* Detect the end of the options. */
@@ -820,6 +820,12 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
         if (optarg && strlen (optarg) < 32)
           strcpy (pOpt->host, optarg);
         break;
+      case 'p':
+        if (optarg && strlen (optarg) < sizeof (pOpt->path)) {
+          strncpy (pOpt->path, optarg, sizeof (pOpt->path) - 1);
+          pOpt->path[sizeof (pOpt->path) - 1] = '\0';
+        }
+        break;
       case 'r':
         if (optarg)
           pOpt->port = atoi (optarg);
@@ -832,6 +838,7 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
         if (optarg)
           pOpt->audio_encoder = atoi (optarg);
         break;
+
       case 'd':
         if (optarg)
           pOpt->duration = atoi (optarg);
@@ -885,7 +892,13 @@ static int recorder_parse_options(int argc, char* argv[], REOptions * pOpt)
       return -1;
     }
   } else {
-    strcpy(path, pOpt->path);
+    /* statvfs64() needs an existing directory, not the (possibly not yet
+     * created) output file itself, so derive the parent directory of the
+     * user-supplied --path for the free-space check. */
+    gchar *dir = g_path_get_dirname (pOpt->path);
+    strncpy (path, dir, sizeof (path) - 1);
+    path[sizeof (path) - 1] = '\0';
+    g_free (dir);
   }
 
   return ret;
